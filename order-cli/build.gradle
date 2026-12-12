@@ -1,0 +1,24 @@
+// The customer's order builder: a command-line app.
+plugins {
+    id 'application'
+}
+
+dependencies {
+    implementation project(':pricing-core')        // live running total with the same pricing code
+    // Spring Boot's BOM pins a Jackson version that matches the service.
+    implementation platform('org.springframework.boot:spring-boot-dependencies:4.2.0')
+    implementation 'tools.jackson.core:jackson-databind'   // JSON for talking to the service
+
+    testImplementation platform('org.junit:junit-bom:5.11.4')
+    testImplementation 'org.junit.jupiter:junit-jupiter'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+}
+
+application {
+    mainClass = 'com.pizzastore.cli.Main'
+}
+
+// Let the CLI read your typing when started with ./gradlew :order-cli:run
+tasks.named('run') {
+    standardInput = System.in
+}

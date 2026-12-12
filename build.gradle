@@ -1,0 +1,20 @@
+// Settings shared by every module.
+subprojects {
+    group = 'com.pizzastore'
+    version = '0.1.0'
+
+    repositories {
+        mavenCentral()
+    }
+
+    plugins.withType(JavaPlugin).configureEach {
+        java {
+            toolchain {
+                languageVersion = JavaLanguageVersion.of(21)
+            }
+        }
+        tasks.withType(Test).configureEach {
+            useJUnitPlatform()
+        }
+    }
+}
