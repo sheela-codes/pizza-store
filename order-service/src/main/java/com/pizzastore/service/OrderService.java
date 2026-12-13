@@ -15,8 +15,14 @@ import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.Arrays;
+import java.util.EnumSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
 
 /**
  * The order rules: create, read, update, cancel and advance.
@@ -75,6 +81,31 @@ public class OrderService {
     @Transactional(readOnly = true)
     public OrderResponse get(UUID id) {
         return repository.findById(id).map(mapper::toResponse).orElseThrow(() -> new OrderNotFoundException(id));
+    }
+
+    /**
+     * Restaurant view: the latest 100 orders, newest first, optionally only those with the given statuses.
+     * Not authenticated (see the README): in a real system this would be for restaurant staff only.
+     */
+    @Transactional(readOnly = true)
+    public List<OrderResponse> list(List<String> statuses) {
+        List<OrderEntity> found = statuses == null || statuses.isEmpty()
+                ? repository.findTop100ByOrderByCreatedAtDesc()
+                : repository.findTop100ByStatusInOrderByCreatedAtDesc(parseStatuses(statuses));
+        return found.stream().map(mapper::toResponse).toList();
+    }
+
+    private static Set<OrderStatus> parseStatuses(List<String> statuses) {
+        Set<OrderStatus> parsed = EnumSet.noneOf(OrderStatus.class);
+        for (String status : statuses) {
+            try {
+                parsed.add(OrderStatus.valueOf(status.trim().toUpperCase(Locale.ROOT)));
+            } catch (IllegalArgumentException e) {
+                throw new InvalidOrderException("Unknown status '" + status.trim() + "'. Use one of: "
+                        + Arrays.stream(OrderStatus.values()).map(Enum::name).collect(Collectors.joining(", ")) + ".");
+            }
+        }
+        return parsed;
     }
 
     /** Replaces the items, promo codes and tip, and recomputes the totals. Only while NOT_STARTED. */

@@ -13,9 +13,11 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import java.util.List;
 import java.util.UUID;
 
 /** The HTTP API. No business logic: it calls OrderService and picks the status code. */
@@ -39,6 +41,15 @@ public class OrderController {
             return ResponseEntity.created(URI.create("/orders/" + result.order().id())).body(result.order());
         }
         return ResponseEntity.ok(result.order());
+    }
+
+    /**
+     * Restaurant side: the latest 100 orders, newest first. Optional filter, one or more statuses:
+     * /orders?status=NOT_STARTED or /orders?status=NOT_STARTED,STARTED,READY_FOR_PICKUP
+     */
+    @GetMapping
+    public List<OrderResponse> list(@RequestParam(name = "status", required = false) List<String> status) {
+        return orders.list(status);
     }
 
     @GetMapping("/{id}")

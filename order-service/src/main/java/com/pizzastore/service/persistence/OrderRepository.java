@@ -6,11 +6,21 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import com.pizzastore.service.domain.OrderStatus;
+
+import java.util.Collection;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 /** Database access for orders. Spring Data writes the implementation. */
 public interface OrderRepository extends JpaRepository<OrderEntity, UUID> {
+
+    /** The latest 100 orders, newest first (GET /orders). */
+    List<OrderEntity> findTop100ByOrderByCreatedAtDesc();
+
+    /** The latest 100 orders with one of these statuses, newest first (GET /orders?status=...). */
+    List<OrderEntity> findTop100ByStatusInOrderByCreatedAtDesc(Collection<OrderStatus> statuses);
 
     /** Finds the order created with this Idempotency-Key, if any (used to answer a retried create). */
     Optional<OrderEntity> findByIdempotencyKey(UUID idempotencyKey);

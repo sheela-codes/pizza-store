@@ -8,7 +8,7 @@ A take-home exercise: an order builder that lets a customer assemble a pizza ord
 |---|---|
 | `pricing-core` | Plain Java library: the menu, the order model and the pricing engine. Shared by the other two modules so the total the customer sees always matches what the restaurant charges. |
 | `order-service` | Spring Boot REST API: the restaurant's order service. Stores orders and owns the order lifecycle. |
-| `order-cli` | Command-line order builder: the customer's app. Shows a running total and talks to the order service over HTTP. |
+| `order-cli` | Menu-driven command-line app: the customer's order builder, plus a simulated kitchen. Shows a running total while the order is built and talks to the order service over HTTP. |
 
 ### Data model
 
@@ -22,7 +22,28 @@ Both diagrams are draw.io files saved as SVG, so they render on GitHub and can s
 
 ## How to run
 
-_To do._
+Needs Java 21. The Gradle wrapper downloads everything else.
+
+```bash
+./gradlew test                                   # run all tests
+
+./gradlew :order-service:bootRun                 # terminal 1: the order service on http://localhost:8080
+
+./gradlew :order-cli:installDist                 # terminal 2: build the CLI once...
+order-cli/build/install/order-cli/bin/order-cli  # ...and start it
+```
+
+The CLI talks to `http://localhost:8080` by default; pass another URL as its first argument to change it. (`./gradlew :order-cli:run` also works, but Gradle's progress output gets in the way of an interactive menu.)
+
+**A quick demo** (the worked example from the brief):
+
+1. `1` Add a pizza → `3` Large → toppings `1, 7` (pepperoni, bacon) → quantity `2`
+2. `1` Add a pizza → `1` Small → Enter (no toppings) → Enter (quantity 1)
+3. `4` Promo codes → `1` Add → `ILOVEPIZZA`
+4. `5` Add a tip → `15%`. The running total is now **$36.98**.
+5. `7` Place my order → a name. The service confirms the same total and returns the order ID.
+6. `11` Kitchen: move an order forward → pick the order. It is now `STARTED`.
+7. `10` Cancel my order → refused: the kitchen has started it.
 
 ## Order service API
 
@@ -35,6 +56,7 @@ The service runs at `http://localhost:8080`. Requests and responses are JSON.
 | `PUT` | `/orders/{id}` | Customer | Replace the items, promo codes and tip, while the order is `NOT_STARTED`. |
 | `DELETE` | `/orders/{id}` | Customer | Cancel the order, while it is `NOT_STARTED`. |
 | `POST` | `/orders/{id}/advance` | Restaurant | Move the order one status forward. |
+| `GET` | `/orders` | Restaurant | List orders, newest first, optionally by status. |
 
 ### Create an order: `POST /orders`
 
@@ -103,6 +125,18 @@ No body. Moves the order `NOT_STARTED` → `STARTED` → `READY_FOR_PICKUP` → 
 | Already `DELIVERED` or `CANCELLED` | `409 Conflict` |
 | Not found | `404 Not Found` |
 
+### List orders: `GET /orders`
+
+The restaurant's view of all orders (not authenticated; see Assumptions).
+
+```http
+GET /orders
+GET /orders?status=NOT_STARTED
+GET /orders?status=NOT_STARTED,STARTED,READY_FOR_PICKUP
+```
+
+`200 OK` and a JSON array of orders, newest first, at most the latest 100. `status` is optional and takes one or more statuses separated by commas. An unknown status gives `400 Bad Request`.
+
 ### The order in every response
 
 ```json
@@ -150,9 +184,98 @@ Every error has the same shape: a code for programs and a message that can be sh
 | `ORDER_CHANGED_CONCURRENTLY` | 409 | Someone else changed the order at the same moment; get it and try again |
 | `INTERNAL_ERROR` | 500 | An unexpected server error; details are only in the server log |
 
+## The order CLI
+
+A menu-driven app. It covers both sides: the customer builds and places orders, and a simulated kitchen moves them forward.
+
+```
+2 orders in progress · New order: 1 pizza, $5.33
+What would you like to do?
+  1. Add a pizza
+  2. Remove a pizza
+  3. Change a pizza (size, toppings or quantity)
+  4. Promo codes
+  5. Add a tip
+  6. Review my order
+  7. Place my order
+  8. My orders (status of each order)
+  9. Update my order
+  10. Cancel my order
+  11. Kitchen: move an order forward (restaurant side, simulated)
+  12. Kitchen: list all orders (restaurant side)
+  0. Quit
+```
+
+- **Building an order (1–6) is local.** Sizes and toppings are listed from `pricing-core`'s menu with their prices for the chosen size, so a new size or topping appears without changing the CLI. Every change is checked by `pricing-core` before it is applied (an unknown combination of promo codes, or more than 20 pizzas, is refused with the reason), and the order with its running total is printed after each change.
+- **Placing an order (7)** sends it with an `Idempotency-Key`. If the service does not answer, choosing "Place my order" again is safe: the same key is reused until a placement succeeds, so the order cannot be placed twice.
+- **My orders (8)** lists the orders placed in this session with their current status, refreshed from the service. An order from an earlier session can be looked up by its ID.
+- **Update (9) and cancel (10)** work on an order in progress: with one, it is used straight away; with several, the customer picks one. An update is edited in a sub-menu and sent only on "Send my changes". With no order placed, "Update my order" edits the order being built instead.
+- **The kitchen (11, 12)** sees every order in the restaurant, not only this session's. It lists the orders in progress with their full order IDs and moves the one it picks one step forward.
+
+**Retries.** Every request times out after 3 seconds and is tried up to 3 times, waiting 0.5 s and then 1 s. Only a timeout, a connection error or a `5xx` is retried; a `4xx` is shown to the customer. Create, get, list, update and cancel are retried; `advance` is not (see "What was cut").
+
+**Structure.** `OrderBuilder` (the model) holds the order being built and notifies its listeners after each change; `OrderPrinter` (the view) is one of them and prints the running total (Observer). `MenuController` (the controller) shows the menus and calls the builder or the service. `Prompt` reads answers and asks again when one is invalid. `OrderServiceClient` sends the HTTP requests and handles retries.
+
+## Tests
+
+`./gradlew test` runs 61 tests: 18 in `pricing-core`, 16 in `order-service` and 27 in `order-cli`.
+
+### Invariants covered
+
+**Pricing (`pricing-core`)**
+- The worked example to the cent: $33.56 subtotal, $3.36 ILOVEPIZZA, $1.96 tax, 15% tip $4.82, total $36.98.
+- The total is always the sum of its parts (subtotal − discount + tax + tip).
+- Percentages round half-up to the cent, in one place (`Money.percent`).
+- A dollar tip with more than two decimals is truncated (`36.99887` → `$36.99`); a percent tip can have any decimals.
+- The tip is not taxed.
+- SAVE5 applies only when the pre-tax total is strictly over $20.
+- SAVE5 and ILOVEPIZZA are rejected together, in either order; codes are case-insensitive; unknown codes are rejected.
+- At most 20 pizzas per order; an empty order can be quoted but not submitted; invalid input gives a clear message.
+- **Extensibility:** a new size, a new topping category and a new promo work without changing the pricing engine.
+
+**Order service API (`OrderApiTest`)**
+- Create returns `201` with a `Location` header, and the server's totals match the worked example.
+- A retry with the same `Idempotency-Key` returns `200` and the original order, unchanged, even with a different body.
+- The `Idempotency-Key` header is required and must be a UUID.
+- Unknown fields are rejected, including `name` on an update.
+- Invalid orders are rejected by the server (`400`), not only by the client.
+- Unknown order → `404`; malformed ID → `400`.
+- An update recomputes the totals, and is rejected (`409`) once the kitchen has started.
+- Cancel works only before the kitchen starts, and repeating it is harmless; a cancelled order cannot be updated.
+- The lifecycle advances one step at a time and stops at `DELIVERED`.
+- Money in responses is a string with exactly two decimals.
+- The order list is newest first and filters by one or several statuses; an unknown status → `400`.
+
+**Races (`OrderConcurrencyTest`)**
+- 10 simultaneous creates with the same key → exactly one order in the database, and every caller gets it.
+- Cancel racing the kitchen start → the kitchen wins and the cancel fails; the order is not cancelled.
+- A same-price topping swap racing the kitchen start → the swap fails (this is what `@Lock(OPTIMISTIC_FORCE_INCREMENT)` adds on top of `@Version`).
+
+The two race tests run their steps in a fixed order (the customer reads, the kitchen commits in another transaction, then the customer saves), so they do not depend on timing.
+
+**The CLI's retries (`OrderServiceClientTest`, against a local HTTP server that misbehaves on purpose)**
+- `500`, `500`, then `201` → the order is created, and all three attempts send the same `Idempotency-Key`.
+- A request that times out is retried and succeeds on the second attempt.
+- A `400` is not retried; `advance` is sent only once; the client gives up after three attempts.
+
+**The CLI's behaviour (`MenuControllerTest`, scripted answers and a fake service)**
+- The running total reaches the worked example ($36.98); topping prices are shown for the chosen size.
+- Wrong answers are asked again; invalid changes (such as SAVE5 with ILOVEPIZZA) are refused and the order is unchanged; switching promo codes works by removing one first.
+- A pizza's size, toppings or quantity can be changed, leaving the rest as it was.
+- Placing again after no answer reuses the same `Idempotency-Key`; the next order gets a new key and asks for a name again.
+- With several orders in progress, the customer picks which one to cancel; an update is sent only on "Send my changes".
+- Update and cancel are refused once the kitchen has started; a delivered order stays in "My orders" but is no longer in progress.
+- The kitchen can pick any order in progress, including one placed from another client, and only that order moves.
+
+### Not covered
+
+- Several instances of the service at once, and load or performance testing.
+- A retried `advance` (a known gap; see "What was cut").
+- The CLI against the real service end to end (it is tested against a fake service and a fake HTTP server; the real service was checked by hand).
+
 ## Assumptions
 
-Where the brief leaves something open, these are the decisions made. (More to come.)
+Where the brief leaves something open, these are the decisions made.
 
 ### Promo codes
 
@@ -182,6 +305,13 @@ Where the brief leaves something open, these are the decisions made. (More to co
 - **The name cannot be changed, and unknown fields are rejected.** An update has no `name` field; sending one (or any misspelled field, such as `promocodes`) gives `400` instead of being silently ignored.
 - **A change racing another change: exactly one wins.** Every order has a `version` number that goes up on each save, and a save only succeeds if the version is still the one that was read (`@Version`, optimistic locking). If the kitchen starts the order while the customer cancels it, one succeeds and the other gets `409 ORDER_CHANGED_CONCURRENTLY`. Orders are loaded for a change with `OPTIMISTIC_FORCE_INCREMENT`, so the check also happens when only the toppings change (for example pepperoni swapped for sausage, at the same price), which would otherwise change nothing in the `orders` row.
 - **`DELIVERED` means handed to the customer**, whether by pickup or delivery. `DELIVERED` and `CANCELLED` are final.
+
+### Restaurant side
+
+- **The restaurant is simulated** by two endpoints, `POST /orders/{id}/advance` and `GET /orders`, driven from the CLI's kitchen options. There is no timer: an order moves only when the kitchen moves it.
+- **The restaurant endpoints are not authenticated.** In a real system they would be for restaurant staff only; here anyone who can reach the service can list every order or advance one.
+- **The order list returns at most the latest 100 orders, newest first**, so a response cannot grow without limit. There is no paging.
+- **The CLI remembers the orders placed in this session.** The customer never has to type an order ID unless they restart the CLI; then they can look an order up by the ID printed when it was placed.
 
 ### Storage
 
@@ -222,8 +352,25 @@ Classes that do work (`Menu`, `PricingEngine`, the promo registry) are ordinary 
 
 ### What was cut, and what comes next
 
-- **A retried `advance` is not safe.** `advance` means "one step forward" without saying from where, so if the kitchen's reply is lost and it sends the request again, the order moves two steps (for example `STARTED` to `DELIVERED` instead of `READY_FOR_PICKUP`). The fix is to send the expected current status, `POST /orders/{id}/advance?from=STARTED`: if the order is already past it, the request is a repeat and returns the order without moving it. Left out because the kitchen is simulated by a person typing a CLI command on the same machine, where a lost reply is very unlikely.
+- **A retried `advance` is not safe.** `advance` means "one step forward" without saying from where, so if the kitchen's reply is lost and it sends the request again, the order moves two steps (for example `STARTED` to `DELIVERED` instead of `READY_FOR_PICKUP`). The fix is to send the expected current status, `POST /orders/{id}/advance?from=STARTED`: if the order is already past it, the request is a repeat and returns the order without moving it. Left out because the kitchen is simulated by a person using the CLI on the same machine, where a lost reply is very unlikely.
+- **Authentication.** The restaurant endpoints (`GET /orders`, `advance`) should be for staff only, and a customer should only see and change their own orders. Today the order ID (an unguessable UUID) is the only proof that an order is yours.
+- **A short order code.** UUIDs are hard to read out or type. A short random code (for example `K7Q2XM`, unique and hard to guess) could be shown to the customer instead. A sequential number would be easy to type but guessable, so anyone could cancel someone else's order.
+- **Paging** for the order list, instead of the latest 100.
+- **The menu and promo rules in a configuration file**, so the restaurant can change prices or add a promo without a release. The code is ready for it: `Menu` and `PromoRegistry` are built from data.
+- **Bulk and catering orders** above the 20-pizza limit.
+- **A real kitchen**: orders moving on their own (a timer or a kitchen app) instead of by hand.
+- **PostgreSQL** instead of in-memory H2, and running several instances of the service (the duplicate-create and version checks already rely on the database, so they would hold).
 
 ## AI usage note
 
-_To do._
+I used Claude as a pair programmer: for design discussions (data model, API, concurrency), for generating code and tests one step at a time, and for drafting this README. 
+I reviewed each step before moving on, simplified the approach, added orm and state machine diagrams. Ran the builds and tests myself.
+
+An AI suggestion/s I changed: 
+1.  Claude's first design used a client-generated UUID as the order's ID, doubling as the idempotency key. I didn't want clients choosing order IDs, so I asked for alternatives. We switched to server-generated IDs plus a separate Idempotency-Key header stored under a unique constraint, which is the pattern payment APIs use. 
+2. Claude proposed keeping a name field in the update request only so it could be rejected. I removed it, and unknown fields are now rejected globally, which also catches typos like promocodes.
+
+An invariant I verified myself :  The same-price topping swap racing the kitchen start must fail. I commented out @Lock(OPTIMISTIC_FORCE_INCREMENT) in OrderRepository, ran OrderConcurrencyTest, and saw the swap test fail (the sausage slipped in after the order started). I restored the lock and the test passed. So the test really detects the bug, and the lock is what fixes it.
+
+I rejected the typed-command CLI for a menu and drove the usability and design myself. 
+Upon testing CLI I found the "finished order stays current" and "can't place a second order" bugs by testing it myself.
