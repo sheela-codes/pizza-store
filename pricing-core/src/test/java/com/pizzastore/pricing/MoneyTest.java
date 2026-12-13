@@ -18,11 +18,18 @@ class MoneyTest {
     }
 
     @Test
-    void parsesDollarsAndRejectsFractionsOfACent() {
+    void parsesDollars() {
         assertEquals(Money.ofCents(450), Money.parseDollars("4.5"));
         assertEquals(Money.ofCents(1200), Money.parseDollars("12"));
-        assertThrows(IllegalArgumentException.class, () -> Money.parseDollars("1.005"));
         assertThrows(IllegalArgumentException.class, () -> Money.parseDollars("abc"));
+    }
+
+    @Test
+    void dropsDigitsAfterTheSecondDecimalInsteadOfRounding() {
+        // Truncated, never rounded up: the customer is not charged more than they typed
+        assertEquals(Money.ofCents(3699), Money.parseDollars("36.99887"));
+        assertEquals(Money.ofCents(100), Money.parseDollars("1.005"));
+        assertEquals(Money.ofCents(499), Money.parseDollars("4.999"));
     }
 
     @Test

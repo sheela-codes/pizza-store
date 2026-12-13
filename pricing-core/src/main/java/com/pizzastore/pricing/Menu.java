@@ -3,6 +3,7 @@ package com.pizzastore.pricing;
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 
@@ -12,6 +13,19 @@ import java.util.Map;
  * new entry here; the pricing engine does not change.
  */
 public final class Menu {
+
+    // Prices and rates from the restaurant's rules
+    public static final Money SMALL_PRICE = Money.ofCents(500);       // $5.00
+    public static final Money MEDIUM_PRICE = Money.ofCents(700);      // $7.00
+    public static final Money LARGE_PRICE = Money.ofCents(1200);      // $12.00
+
+    public static final BigDecimal BASIC_TOPPING_RATE = new BigDecimal("0.08");     // 8% of the base price
+    public static final BigDecimal PREMIUM_TOPPING_RATE = new BigDecimal("0.11");   // 11% of the base price
+
+    public static final List<String> BASIC_TOPPINGS = List.of(
+            "pepperoni", "sausage", "extra cheese", "onions", "black olives", "green peppers");
+    public static final List<String> PREMIUM_TOPPINGS = List.of(
+            "bacon", "chicken", "garlic", "artichoke hearts", "sun-dried tomatoes", "pineapple");
 
     private final Map<String, Money> sizePrices;          // "large" -> $12.00
     private final Map<String, BigDecimal> categoryRates;  // "premium" -> 0.11
@@ -34,23 +48,18 @@ public final class Menu {
     /** The restaurant's menu from the brief. */
     public static Menu standard() {
         Map<String, Money> sizes = new LinkedHashMap<>();
-        sizes.put("small", Money.ofCents(500));
-        sizes.put("medium", Money.ofCents(700));
-        sizes.put("large", Money.ofCents(1200));
+        sizes.put("small", SMALL_PRICE);
+        sizes.put("medium", MEDIUM_PRICE);
+        sizes.put("large", LARGE_PRICE);
 
         Map<String, BigDecimal> categories = new LinkedHashMap<>();
-        categories.put("basic", new BigDecimal("0.08"));
-        categories.put("premium", new BigDecimal("0.11"));
+        categories.put("basic", BASIC_TOPPING_RATE);
+        categories.put("premium", PREMIUM_TOPPING_RATE);
 
         Map<String, String> toppings = new LinkedHashMap<>();
-        for (String t : new String[] {"pepperoni", "sausage", "extra cheese", "onions",
-                "black olives", "green peppers"}) {
-            toppings.put(t, "basic");
-        }
-        for (String t : new String[] {"bacon", "chicken", "garlic", "artichoke hearts",
-                "sun-dried tomatoes", "pineapple"}) {
-            toppings.put(t, "premium");
-        }
+        BASIC_TOPPINGS.forEach(t -> toppings.put(t, "basic"));
+        PREMIUM_TOPPINGS.forEach(t -> toppings.put(t, "premium"));
+
         return new Menu(sizes, categories, toppings);
     }
 

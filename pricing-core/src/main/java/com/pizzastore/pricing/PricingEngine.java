@@ -20,6 +20,7 @@ import java.util.Set;
  */
 public final class PricingEngine {
 
+    public static final BigDecimal TAX_RATE = new BigDecimal("0.065");   // 6.5% of the total order
     public static final int MAX_PIZZAS_PER_ORDER = 20;
     public static final Money MAX_TIP = Money.ofCents(100_000);          // $1,000
     public static final BigDecimal MAX_TIP_PERCENT = new BigDecimal("100");
@@ -35,7 +36,7 @@ public final class PricingEngine {
     }
 
     public static PricingEngine standard() {
-        return new PricingEngine(Menu.standard(), PromoRegistry.standard(), new BigDecimal("0.065"));
+        return new PricingEngine(Menu.standard(), PromoRegistry.standard(), TAX_RATE);
     }
 
     public Menu menu() {

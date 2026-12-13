@@ -15,7 +15,11 @@ public record Money(long cents) implements Comparable<Money> {
         return new Money(cents);
     }
 
-    /** Parses "12", "12.5" or "12.50" as dollars. Rejects more than two decimal places. */
+    /**
+     * Parses "12", "12.5" or "12.50" as dollars. Digits after the second decimal place are
+     * dropped (truncated), so "36.99887" becomes $36.99: the customer is never charged more
+     * than they typed.
+     */
     public static Money parseDollars(String text) {
         BigDecimal dollars;
         try {
@@ -23,10 +27,8 @@ public record Money(long cents) implements Comparable<Money> {
         } catch (NumberFormatException e) {
             throw new IllegalArgumentException("'" + text + "' is not a valid dollar amount.");
         }
-        if (dollars.scale() > 2) {
-            throw new IllegalArgumentException("Amounts must be in whole cents, e.g. 4.50.");
-        }
-        return new Money(dollars.movePointRight(2).longValueExact());
+        BigDecimal wholeCents = dollars.movePointRight(2).setScale(0, RoundingMode.DOWN);
+        return new Money(wholeCents.longValueExact());
     }
 
     public Money plus(Money other) {

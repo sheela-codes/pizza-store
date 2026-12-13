@@ -11,6 +11,14 @@ import java.util.Set;
 /** All known promo codes. Looks codes up case-insensitively and enforces conflicts. */
 public final class PromoRegistry {
 
+    // Promo rules from the brief
+    public static final String ILOVEPIZZA = "ILOVEPIZZA";
+    public static final BigDecimal ILOVEPIZZA_RATE = new BigDecimal("0.10");   // 10% off before tax
+
+    public static final String SAVE5 = "SAVE5";
+    public static final Money SAVE5_AMOUNT = Money.ofCents(500);               // $5 off
+    public static final Money SAVE5_THRESHOLD = Money.ofCents(2000);           // when the order is over $20 before tax
+
     private final Map<String, Promo> promos = new LinkedHashMap<>();
 
     public PromoRegistry(List<Promo> all) {
@@ -22,9 +30,8 @@ public final class PromoRegistry {
     /** The promo codes from the brief. */
     public static PromoRegistry standard() {
         return new PromoRegistry(List.of(
-                new PercentOffPromo("ILOVEPIZZA", new BigDecimal("0.10"), Set.of("SAVE5")),
-                new AmountOffOverThresholdPromo("SAVE5", Money.ofCents(500), Money.ofCents(2000),
-                        Set.of("ILOVEPIZZA"))));
+                new PercentOffPromo(ILOVEPIZZA, ILOVEPIZZA_RATE, Set.of(SAVE5)),
+                new AmountOffOverThresholdPromo(SAVE5, SAVE5_AMOUNT, SAVE5_THRESHOLD, Set.of(ILOVEPIZZA))));
     }
 
     /**

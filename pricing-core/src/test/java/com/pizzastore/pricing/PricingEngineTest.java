@@ -95,6 +95,14 @@ class PricingEngineTest {
     }
 
     @Test
+    void dollarTipWithExtraDecimalsIsTruncatedAndPercentTipCanHaveAnyDecimals() {
+        List<LineItem> items = List.of(item("large", 1));
+        assertEquals(Money.ofCents(3699), engine.quote(order(items, List.of(), Tip.parse("36.99887"))).tip());
+        // 17.555% of $12.78 (large $12.00 + tax $0.78) = $2.2435... -> $2.24
+        assertEquals(Money.ofCents(224), engine.quote(order(items, List.of(), Tip.parse("17.555%"))).tip());
+    }
+
+    @Test
     void invalidInputGivesClearMessages() {
         assertThrows(IllegalArgumentException.class,
                 () -> engine.quote(order(List.of(item("huge", 1)), List.of(), Tip.NONE)));
